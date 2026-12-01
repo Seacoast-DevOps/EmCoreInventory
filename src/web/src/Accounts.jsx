@@ -18,7 +18,7 @@ import { ClearInput, ClearTextarea, SearchSelect } from "./FormControls.jsx";
 import Modal from "./Modal.jsx";
 
 function Editor({ user, onClose, onSaved }) {
-  const { access, isSeacoast } = useAccess(),
+  const { access, isSeacoast, entraEnabled } = useAccess(),
     [form, setForm] = useState(
       user || {
         name: "",
@@ -62,7 +62,7 @@ function Editor({ user, onClose, onSaved }) {
                 ? "Username"
                 : user
                   ? "New password (leave blank to keep)"
-                  : "Initial password"}
+                  : entraEnabled ? "Initial password (for local sign-in)" : "Initial password"}
             <ClearInput
               clearLabel={
                 key === "name"
@@ -72,7 +72,7 @@ function Editor({ user, onClose, onSaved }) {
                     : "New password"
               }
               type={key === "password" ? "password" : "text"}
-              required={key !== "password" || !user}
+              required={key !== "password" || (!user && !form.entraObjectId?.trim())}
               minLength={key === "password" ? 12 : undefined}
               maxLength={key === "password" ? 128 : 100}
               autoComplete={key === "password" ? "new-password" : "off"}
@@ -81,6 +81,24 @@ function Editor({ user, onClose, onSaved }) {
             />
           </label>
         ))}
+        {entraEnabled && (
+          <label>
+            Microsoft Entra object ID
+            <ClearInput
+              clearLabel="Microsoft Entra object ID"
+              className="form-control"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={36}
+              value={form.entraObjectId || ""}
+              onChange={(e) => setForm({ ...form, entraObjectId: e.target.value })}
+            />
+            <span className="field-help">
+              Use the invited user’s object ID from your agency’s Microsoft Entra directory.
+            </span>
+          </label>
+        )}
         <label>
           Start from role template
           <SearchSelect
@@ -275,6 +293,7 @@ export function Users() {
                 })}{" "}
                 · {user.licenseLevel || licenseOf(user)}
                 <br />@{user.username} · {user.active ? "Active" : "Inactive"}
+                {user.entraObjectId && " · Microsoft sign-in"}
               </p>
               <div className="medication-tags">
                 {user.tags.map((t) => (

@@ -19,7 +19,8 @@ public sealed partial class InventoryDbContext(
     }
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-        optionsBuilder.ReplaceService<IModelCacheKeyFactory, SchemaModelCacheKeyFactory>();
+        optionsBuilder.ReplaceService<IModelCacheKeyFactory, SchemaModelCacheKeyFactory>()
+            .AddInterceptors(PostgresRowLocks.Interceptor);
 
     public DbSet<InventoryBox> InventoryBoxes => Set<InventoryBox>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
@@ -46,6 +47,8 @@ public sealed partial class InventoryDbContext(
     public DbSet<User> Users => Set<User>();
     public DbSet<ServiceMembership> ServiceMemberships => Set<ServiceMembership>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<EntraAccount> EntraAccounts => Set<EntraAccount>();
+    public DbSet<EntraFlow> EntraFlows => Set<EntraFlow>();
     public DbSet<IdentityAudit> IdentityAudits => Set<IdentityAudit>();
     public DbSet<LoginAttempt> LoginAttempts => Set<LoginAttempt>();
     public DbSet<Discrepancy> Discrepancies => Set<Discrepancy>();
@@ -55,12 +58,14 @@ public sealed partial class InventoryDbContext(
     internal static readonly Type[] IdentityEntityTypes =
     [
         typeof(Service), typeof(User), typeof(ServiceMembership), typeof(UserSession),
-        typeof(IdentityAudit), typeof(LoginAttempt), typeof(CompanyMigration), typeof(CompanyTombstone)
+        typeof(IdentityAudit), typeof(LoginAttempt), typeof(CompanyMigration), typeof(CompanyTombstone),
+        typeof(EntraAccount), typeof(EntraFlow)
     ];
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
+        PostgresSchema.ConfigureModel(modelBuilder);
         modelBuilder.Entity<InventoryBox>(entity =>
         {
             entity.ToTable("inventory_boxes");
@@ -309,6 +314,7 @@ public sealed partial class InventoryDbContext(
             entity.Property(row => row.Name).HasColumnName("name").IsRequired();
             entity.Property(row => row.Details).HasColumnName("details").IsRequired().HasDefaultValue("{}").ValueGeneratedNever();
             entity.Property(row => row.Active).HasColumnName("active").IsRequired().HasDefaultValue(1).ValueGeneratedNever();
+            entity.Property(row => row.Onboarding).HasColumnName("onboarding");
             entity.Property(row => row.Internal).HasColumnName("internal").IsRequired().HasDefaultValue(0).ValueGeneratedNever();
         });
         modelBuilder.Entity<User>(entity =>
@@ -341,11 +347,44 @@ public sealed partial class InventoryDbContext(
             entity.Property(row => row.ServiceId).HasColumnName("service_id").IsRequired();
             entity.Property(row => row.ExpiresAt).HasColumnName("expires_at").IsRequired();
         });
+        modelBuilder.Entity<EntraAccount>(entity =>
+        {
+            entity.ToTable("entra_accounts");
+            entity.HasKey(row => row.UserId);
+            entity.Property(row => row.UserId).HasColumnName("user_id");
+            entity.Property(row => row.Subject).HasColumnName("subject").IsRequired();
+            entity.HasIndex(row => row.Subject).IsUnique();
+            entity.HasOne<User>().WithOne().HasForeignKey<EntraAccount>(row => row.UserId);
+        });
+        modelBuilder.Entity<EntraFlow>(entity =>
+        {
+            entity.ToTable("entra_flows");
+            entity.HasKey(row => row.IdHash);
+            entity.Property(row => row.IdHash).HasColumnName("id_hash");
+            entity.Property(row => row.Challenge).HasColumnName("challenge").IsRequired();
+            entity.Property(row => row.Native).HasColumnName("native");
+            entity.Property(row => row.ActorSessionHash).HasColumnName("actor_session_hash");
+            entity.Property(row => row.ServiceId).HasColumnName("service_id");
+            entity.Property(row => row.OperationHash).HasColumnName("operation_hash");
+            entity.Property(row => row.Subject).HasColumnName("subject");
+            entity.Property(row => row.CodeHash).HasColumnName("code_hash");
+            entity.Property(row => row.ExpiresAt).HasColumnName("expires_at");
+            entity.HasIndex(row => row.ExpiresAt);
+        });
         modelBuilder.Entity<IdentityAudit>(entity =>
         {
-            entity.ToTable("identity_audit");
-            entity.HasKey(row => row.Id);
-            entity.Property(row => row.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            entity.Property(row => row.Id).HasColumnName("id");
+            if (IsIdentity)
+            {
+                entity.ToTable("identity_audit");
+                entity.HasKey(row => row.Id);
+                entity.Property(row => row.Id).UseIdentityByDefaultColumn();
+            }
+            else
+            {
+                // Tenant log queries read the shared audit table without managing it.
+                entity.HasNoKey().ToView("identity_audit", DatabaseStore.PrimarySchema);
+            }
             entity.Property(row => row.ServiceId).HasColumnName("service_id");
             entity.Property(row => row.ActorId).HasColumnName("actor_id");
             entity.Property(row => row.Actor).HasColumnName("actor").IsRequired();
@@ -397,7 +436,7 @@ public sealed partial class InventoryDbContext(
         if (!IsIdentity)
         {
             foreach (var entityType in IdentityEntityTypes)
-                modelBuilder.Ignore(entityType);
+                if (entityType != typeof(IdentityAudit)) modelBuilder.Ignore(entityType);
         }
     }
 }

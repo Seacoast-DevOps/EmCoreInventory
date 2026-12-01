@@ -178,7 +178,7 @@ public static class InventoryEndpoints
             var access = AccessService.Context(db, user);
             actor = user;
             var now = DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-            var witness = WitnessService.Attach(db, store, access, http, route, body);
+            var witness = WitnessService.Attach(db, identityDb, store, access, http, route, body);
             var savedIncident = execute(new InventoryOperation(db, access, witness, body, now), request);
             var audit = (JsonObject)body.DeepClone();
             audit["actorUserId"] = user.Id;

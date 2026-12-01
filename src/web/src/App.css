@@ -2204,6 +2204,43 @@ code {
 .login-card h1 {
   font-size: 26px;
 }
+.microsoft-sign-in,
+.microsoft-sign-in-status {
+  display: grid;
+  gap: 8px;
+}
+.microsoft-sign-in-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 48px;
+  width: 100%;
+  padding: 10px 16px;
+  border: 1px solid #8299a3;
+  border-radius: 11px;
+  background: #fff;
+  color: #173d43;
+  font-weight: 650;
+}
+.microsoft-sign-in-button:not(:disabled):hover {
+  background: #edf5f5;
+}
+.microsoft-sign-in-button:disabled {
+  opacity: 0.65;
+}
+.microsoft-sign-in-mark {
+  flex: 0 0 19px;
+  height: 19px;
+  background:
+    linear-gradient(#fff, #fff) center / 2px 100% no-repeat,
+    linear-gradient(#fff, #fff) center / 100% 2px no-repeat,
+    conic-gradient(#7fba00 25%, #ffb900 0 50%, #00a4ef 0 75%, #f25022 0);
+}
+.microsoft-sign-in-status p {
+  margin: 0;
+  font-size: 14px;
+}
 .form-stack .clearable input:not([type="checkbox"]),
 .form-stack .clearable textarea {
   width: 100%;
@@ -2337,4 +2374,65 @@ code {
 }
 .danger-button:hover {
   background: #fff0eb;
+}
+
+.pilot-home,
+.pilot-entry,
+.pilot-handoff {
+  margin-bottom: 1rem;
+}
+.pilot-home h2,
+.pilot-handoff h2,
+.pilot-editor h2 {
+  font-size: 1.4rem;
+  margin: 0;
+}
+.pilot-home .action-primary {
+  align-self: start;
+}
+.pilot-editor > fieldset {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.pilot-editor h3,
+.pilot-handoff h3,
+.pilot-containers legend {
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 0;
+}
+.pilot-handoff p,
+.pilot-handoff li,
+.pilot-home p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.pilot-handoff p {
+  margin: .45rem 0 1rem;
+}
+.pilot-handoff :last-child {
+  margin-bottom: 0;
+}
+.pilot-containers {
+  display: grid;
+  gap: .5rem;
+}
+.pilot-containers label {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: .5rem;
+}
+.pilot-containers input[type="checkbox"] {
+  width: auto;
+  flex: none;
+}
+.pilot-actions {
+  display: flex;
+  gap: .65rem;
+  flex-wrap: wrap;
+}
+.pilot-actions:empty {
+  display: none;
 }

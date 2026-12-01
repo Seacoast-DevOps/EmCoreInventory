@@ -1,0 +1,13 @@
+.git
+.agents
+.codex
+.aws
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.pfx
+**/node_modules
+**/dist
+**/bin
+**/obj

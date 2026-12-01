@@ -21,6 +21,24 @@ npm run dev
 
 Open the address printed by Vite. It proxies `/api` to the API on `127.0.0.1:3001`.
 
+`npm run dev` also starts the Simulator API at `https://localhost:3443` when the localhost certificate and key are available in `~/.aspnet/emcore-https`. If the pair is missing and `mkcert` is installed, the launcher creates it in that directory. Trust the mkcert root once per iOS Simulator. With the simulator booted, run `xcrun simctl keychain booted add-root-cert "$(mkcert -CAROOT)/rootCA.pem"`. Custom Kestrel endpoint settings in your shell or `.env` take precedence.
+
+## iOS and Android
+
+Capacitor bundles the same Vite build for both native apps. The projects are in `src/web/ios` and `src/web/android`. Run the following from the repository root after `npm install`, using the HTTPS origin that serves EMCore's `/api` routes and is reachable from your device.
+
+```sh
+VITE_EMCORE_API_ORIGIN=https://inventory.example.com npm run mobile:sync
+npm run cap --workspace @emcore/web -- open ios
+npm run cap --workspace @emcore/web -- open android
+```
+
+`mobile:sync` builds the shared UI and copies it and the scanner plugin into both projects. Run it again after web or plugin changes. Use Xcode or Android Studio to run the corresponding app on a device. Android requires API level 26 or newer. Native API requests use Capacitor HTTP and the existing server session. Browser requests use same-origin `/api` URLs.
+
+Scan QR opens the device scanner in the installed app and uses `qr-scanner` for the browser camera. Camera, image, and typed inputs use the same vial lookup.
+
+The [Microsoft sign-in and Azure hosting guide](docs/infra.md) covers the agency pilot, account setup, and witness approval on the web, iOS, and Android.
+
 ## Database isolation and locking
 
 The API resolves the selected company from the authenticated session. Users, memberships, sessions, and primary-company stock live in `emcore_primary`. Each additional company uses a schema derived from its UUID. Company, storage, and medication permissions are enforced by the API.
@@ -79,6 +97,9 @@ Same-container moves are excluded by the picker and rejected by the API. Moving 
 ## API
 
 - GET /api/health
+- GET /api/onboarding returns admin progress for the active company.
+- POST /api/onboarding starts setup, saves a draft, confirms a step, or publishes the handoff. Writes require the selected company ID and expected revision.
+- GET /api/onboarding/crew returns the published handoff, or a null handoff before launch.
 - GET /api/inventory: active stock, profiles, tags, pars, check states, saved incidents
 - GET /api/history?item=CODE: individual vial history, including archived stock
 - GET /api/incident?id=ID: incident payload, stock, allocations, and all versions
@@ -117,7 +138,9 @@ The top-right dropdown selects among services the signed-in user belongs to. The
 
 ## Accounts and services
 
-On first launch, enter your service name and create the first Service Admin at http://localhost:5173. No default username/password is installed. Existing stock, histories and tracking codes remain in the primary service. Sign in on later visits.
+On first launch, choose **Create an agency workspace** at http://localhost:5173, enter your service name, and create the first Seacoast Admin. No default username/password is installed. Existing stock, histories and tracking codes remain in the primary service. Sign in on later visits.
+
+After that first setup, anyone can choose **Create an agency workspace** to create their own account and workspace. Signup signs the new user in as a Company Admin for that workspace, which starts with empty stock.
 
 Service Admins use Home → Users to create accounts, set/reset passwords, assign roles/capability tags, and activate/deactivate users in the active service. At least one active Service Admin must remain. Username uniqueness is application-wide. Company admins manage memberships in their selected company. Changing the global profile or password of an account shared across companies requires a platform admin. Roles and permissions are read from PostgreSQL on every request, so changes take effect for existing sessions. Deactivation/password reset revokes all that user's sessions. My Account lets a user change their own password and revokes other sessions.
 

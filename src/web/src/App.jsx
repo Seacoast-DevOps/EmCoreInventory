@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 
 import "./App.css";
+import Onboarding from "./Onboarding.jsx";
 import ScanQR from "./ScanQR.jsx";
 import WitnessPrompt from "./WitnessPrompt.jsx";
 
@@ -141,8 +142,10 @@ function Workspace() {
       logout,
       profileId,
       isSeacoast,
+      isAdmin,
     } = useAccess(),
-    [route, setRoute] = useState(["home"]);
+    [route, setRoute] = useState(["home"]),
+    [pilotStep, setPilotStep] = useState(null);
 
   const [services, setServices] = useState([]),
     [headerError, setHeaderError] = useState("");
@@ -165,13 +168,21 @@ function Workspace() {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [page, profileId]);
 
+  const activeCompany = access?.user.companyActive && !access.user.platformOnly;
   const title =
+    { setup: "Agency Setup", crew: "Your First Shift", report: "Drug Checks" }[
+      page
+    ] ||
     actions.find((action) => action.id === page)?.label ||
     pages.find((item) => item.id === page)?.label;
 
   const pagePermission =
     actions.find((action) => action.id === page)?.permission ||
-    (page === "incident" ? "incidents.view" : "home.view");
+    (page === "report"
+      ? "inventory.view"
+      : page === "incident"
+        ? "incidents.view"
+        : "home.view");
 
   async function service(id) {
     if (!id) return;
@@ -245,6 +256,9 @@ function Workspace() {
           </p>
         ) : page === "home" ? (
           <>
+            {activeCompany && can("home.view") && (
+              <Onboarding page={page} go={go} setStep={setPilotStep} />
+            )}
             <div className="quick-action-grid">
               {!can("home.view") ? (
                 <p role="alert">Home access is disabled for your account.</p>
@@ -287,10 +301,20 @@ function Workspace() {
               </button>
               <h1>{title}</h1>
             </div>
-            {!can(pagePermission) ? (
+            {!can(pagePermission) ||
+            (page === "setup" && !isAdmin) ||
+            (["setup", "crew"].includes(page) && !activeCompany) ||
+            (page === "report" && !can("discrepancies.report")) ? (
               <p className="error-note" role="alert">
                 Your account cannot view this page.
               </p>
+            ) : ["setup", "crew"].includes(page) ? (
+              <Onboarding
+                page={page}
+                go={go}
+                stepId={pilotStep}
+                setStep={setPilotStep}
+              />
             ) : ["pars", "tags"].includes(page) ? (
               <Settings section={page} onHome={home} />
             ) : page === "designer" ? (
@@ -311,12 +335,20 @@ function Workspace() {
               <Account />
             ) : page === "scan" ? (
               <ScanQR />
-            ) : ["inventory", "receive"].includes(page) ? (
-              <Inventory
-                onScan={() => go("scan")}
-                initialReceive={page === "receive"}
-                onManage={() => go("pars")}
-              />
+            ) : ["inventory", "report", "receive"].includes(page) ? (
+              <>
+                {page === "report" && (
+                  <p className="policy-note">
+                    Select the affected location and container, then choose
+                    Report discrepancy.
+                  </p>
+                )}
+                <Inventory
+                  onScan={() => go("scan")}
+                  initialReceive={page === "receive"}
+                  onManage={() => go("pars")}
+                />
+              </>
             ) : (
               <Incident
                 defaultReason={page === "use" ? "used" : ""}
@@ -337,6 +369,8 @@ function Workspace() {
                   "pars",
                   "tags",
                   "designer",
+                  "setup",
+                  "crew",
                   "logs",
                   "policies",
                   "classes",
@@ -345,7 +379,7 @@ function Workspace() {
                   "account",
                   "discrepancies",
                 ].includes(page)) ||
-              (id === "inventory" && page === "receive") ||
+              (id === "inventory" && ["receive", "report"].includes(page)) ||
               (id === "incident" && page === "incidents");
             const allowed =
               id === "home" ||

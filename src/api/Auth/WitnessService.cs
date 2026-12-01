@@ -9,28 +9,33 @@ namespace EmCoreInventory.Api.Auth;
 public static class WitnessService
 {
     // Attach after acquiring the company transaction lock. It must remain held through sign-off and commit.
-    public static WitnessAuthorization Attach(InventoryDbContext db, DatabaseStore store, AccessContext context, HttpContext http, string route, JsonObject body)
-        => new(db, store, context, http, route, body);
+    public static WitnessAuthorization Attach(InventoryDbContext db, InventoryDbContext identityDb, DatabaseStore store,
+        AccessContext context, HttpContext http, string route, JsonObject body)
+        => new(db, identityDb, store, context, http, route, body);
 }
 
 public sealed class WitnessAuthorization
 {
     private readonly InventoryDbContext db;
+    private readonly InventoryDbContext identityDb;
     private readonly DatabaseStore store;
     private readonly AccessContext context;
     private readonly HttpContext http;
     private readonly string route;
     private readonly JsonObject body;
     private readonly JsonObject? credentials;
+    private readonly string operationHash;
     private readonly Dictionary<string, InventoryItem> items = [];
     private readonly InventoryBox[] boxes;
     private readonly DrugDefinition? definition;
     private readonly JsonObject summary;
     private bool verified;
 
-    internal WitnessAuthorization(InventoryDbContext db, DatabaseStore store, AccessContext context, HttpContext http, string route, JsonObject body)
+    internal WitnessAuthorization(InventoryDbContext db, InventoryDbContext identityDb, DatabaseStore store,
+        AccessContext context, HttpContext http, string route, JsonObject body)
     {
         this.db = db;
+        this.identityDb = identityDb;
         this.store = store;
         this.context = context;
         this.http = http;
@@ -40,6 +45,7 @@ public sealed class WitnessAuthorization
         credentials = body["witnessCredentials"] as JsonObject;
         foreach (var key in new[] { "witnessCredentials", "witnessSignoff", "witness", "witnessVerified", "operatorProfile" })
             body.Remove(key);
+        operationHash = PasswordHash.Hash(route + "\n" + body.ToJsonString());
 
         var selected = (body["items"] as JsonArray ?? []).OfType<JsonObject>().ToArray();
         var itemIds = selected.Select(row => row.Text("id")).Append(body.Text("itemId")).ToList();
@@ -126,10 +132,17 @@ public sealed class WitnessAuthorization
     public void Require()
     {
         if (verified) return;
-        if (credentials is null) throw Problem("A second user must sign off with their own username and password.");
+        if (credentials is null) throw Problem("A second user must sign off with their own account.");
 
         UserContext witness;
-        try { witness = IdentityService.VerifyWitnessCredentials(store, credentials, context.User, http); }
+        var entra = credentials["entra"] as JsonObject;
+        try
+        {
+            witness = entra is null
+                ? IdentityService.VerifyWitnessCredentials(store, credentials, context.User, http)
+                : IdentityService.VerifyEntraWitness(identityDb, http.RequestServices.GetRequiredService<EntraSignIn>(),
+                    new EntraProof(entra.Text("flow"), entra.Text("code"), entra.Text("verifier")), context.User, operationHash);
+        }
         catch (ApiException error) { throw Problem(error.Message, error.Status); }
 
         try
@@ -171,7 +184,7 @@ public sealed class WitnessAuthorization
             ["name"] = signoff.WitnessName,
             ["serviceId"] = signoff.ServiceId,
             ["signedAt"] = signoff.CreatedAt,
-            ["method"] = "password"
+            ["method"] = entra is null ? "password" : "microsoft"
         };
         body["witness"] = witness.Actor;
         verified = true;
@@ -180,6 +193,7 @@ public sealed class WitnessAuthorization
     private ApiException Problem(string message, int status = 422) => new(status, message, new JsonObject
     {
         ["witnessRequired"] = true,
+        ["witnessChallenge"] = IdentityService.CreateWitnessChallenge(http, context.User, operationHash),
         ["witnessSummary"] = summary.DeepClone()
     });
 

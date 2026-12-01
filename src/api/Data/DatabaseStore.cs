@@ -146,11 +146,10 @@ public sealed class DatabaseStore
     private static async Task LockCompanyAsync(
         InventoryDbContext db, string id, CompanyLockMode mode, bool requireActive, CancellationToken cancellationToken)
     {
-        var query = mode == CompanyLockMode.Read
-            ? db.Services.FromSqlInterpolated($"""SELECT * FROM emcore_primary.services WHERE id = {id} AND "internal" = 0 FOR SHARE""")
-            : db.Services.FromSqlInterpolated($"""SELECT * FROM emcore_primary.services WHERE id = {id} AND "internal" = 0 FOR UPDATE""");
-        var rows = await query.AsNoTracking().ToListAsync(cancellationToken);
-        var company = rows.SingleOrDefault() ?? throw new ApiException(404, "Company not found");
+        var company = await db.Services.AsNoTracking()
+            .Where(service => service.Id == id && service.Internal == 0)
+            .WithRowLock(mode == CompanyLockMode.Read ? PostgresRowLock.Share : PostgresRowLock.Update)
+            .SingleOrDefaultAsync(cancellationToken) ?? throw new ApiException(404, "Company not found");
 
         if (requireActive && company.Active == 0)
             throw new ApiException(403, "Select an active company for inventory operations");

@@ -144,8 +144,8 @@ public static partial class IdentityService
     }
 
     private static Service? LockService(InventoryDbContext db, string serviceId) =>
-        db.Services.FromSqlInterpolated($"""SELECT * FROM emcore_primary.services WHERE id = {serviceId} FOR UPDATE""")
-            .AsTracking().ToList().SingleOrDefault();
+        db.Services.AsTracking().Where(service => service.Id == serviceId)
+            .WithRowLock(PostgresRowLock.Update).SingleOrDefault();
 
     private static void LockUserCompanies(InventoryDbContext db, string userId)
     {

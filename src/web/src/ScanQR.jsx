@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, ScanLine } from "lucide-react";
 import { request } from "./api.js";
+import { isNativeApp } from "./api-transport";
 import { ClearTextarea } from "./FormControls.jsx";
 import History from "./History.jsx";
+import {
+  createBrowserQrScanner,
+  scanNativeQrCode,
+  scanQrImage,
+} from "./qr-scanner";
 export default function ScanQR() {
   const [value, setValue] = useState(""),
     [error, setError] = useState(""),
     [result, setResult] = useState(null),
     [camera, setCamera] = useState(false),
+    [openingCamera, setOpeningCamera] = useState(false),
     [busy, setBusy] = useState(false),
     [history, setHistory] = useState(false);
   const video = useRef(null),
@@ -16,6 +23,7 @@ export default function ScanQR() {
     decoding = useRef(false),
     starting = useRef(false),
     fileInput = useRef(null);
+  const controlsBusy = busy || openingCamera;
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -30,7 +38,7 @@ export default function ScanQR() {
     setCamera(false);
   }
   async function resolve(raw) {
-    if (decoding.current) return;
+    if (!alive.current || decoding.current) return;
     decoding.current = true;
     stop();
     setBusy(true);
@@ -49,32 +57,38 @@ export default function ScanQR() {
   }
   async function start() {
     if (starting.current) return;
+    if (!isNativeApp && !window.isSecureContext) {
+      setError(
+        "Camera scanning requires HTTPS (or localhost). Use a QR image or enter the tracking code below.",
+      );
+      return;
+    }
     starting.current = true;
+    setOpeningCamera(true);
     setError("");
     try {
-      if (!window.isSecureContext)
-        throw Error(
-          "Camera scanning requires HTTPS (or localhost). Use a QR image or enter the tracking code below.",
-        );
-      const { default: QrScanner } = await import("qr-scanner");
-      if (!alive.current) return;
-      scanner.current?.destroy();
-      const instance = new QrScanner(video.current, (r) => resolve(r.data), {
-        returnDetailedScanResult: true,
-        preferredCamera: "environment",
-        maxScansPerSecond: 5,
-      });
+      if (isNativeApp) {
+        const scanned = await scanNativeQrCode();
+        if (scanned !== null) await resolve(scanned);
+        return;
+      }
+      const instance = await createBrowserQrScanner(video.current, resolve);
+      if (!alive.current) {
+        instance.destroy();
+        return;
+      }
       scanner.current = instance;
       await instance.start();
-      if (!alive.current) instance.destroy();
-      else setCamera(true);
+      if (scanner.current === instance) setCamera(true);
     } catch {
+      if (!alive.current) return;
       stop();
       setError(
         "Camera unavailable or permission denied. Choose a QR image or enter its tracking code below.",
       );
     } finally {
       starting.current = false;
+      if (alive.current) setOpeningCamera(false);
     }
   }
   async function image(event) {
@@ -85,21 +99,17 @@ export default function ScanQR() {
     setError("");
     setBusy(true);
     try {
-      if (file.size > 15 * 1024 * 1024)
-        throw Error("Choose a QR image smaller than 15 MB.");
-      const { default: QrScanner } = await import("qr-scanner");
-      const scanned = await QrScanner.scanImage(file, {
-        returnDetailedScanResult: true,
-      });
-      await resolve(scanned.data);
+      await resolve(await scanQrImage(file));
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "No readable QR code found in that image. Try a clearer image or enter its code.",
-      );
+      if (alive.current) {
+        setError(
+          e instanceof Error
+            ? e.message
+            : "No readable QR code found in that image. Try a clearer image or enter its code.",
+        );
+      }
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   }
   return (
@@ -108,16 +118,18 @@ export default function ScanQR() {
         Scan an EMCore vial label to find its medication, location, and history
         in the current service.
       </p>
-      <div className="scanner-preview" hidden={!camera}>
-        <video ref={video} muted playsInline aria-label="QR camera preview" />
-      </div>
+      {!isNativeApp && (
+        <div className="scanner-preview" hidden={!camera}>
+          <video ref={video} muted playsInline aria-label="QR camera preview" />
+        </div>
+      )}
       <div className="scanner-actions">
         <button
           className="action-primary"
-          disabled={busy || camera}
+          disabled={controlsBusy || camera}
           onClick={start}
         >
-          <Camera size={19} /> Start camera
+          <Camera size={19} /> {isNativeApp ? "Scan QR" : "Start camera"}
         </button>
         {camera && (
           <button className="cancel-button" onClick={stop}>
@@ -126,7 +138,7 @@ export default function ScanQR() {
         )}
         <button
           className="cancel-button"
-          disabled={busy}
+          disabled={controlsBusy}
           onClick={() => fileInput.current.click()}
         >
           Choose QR image
@@ -144,7 +156,7 @@ export default function ScanQR() {
         className="form-stack"
         onSubmit={(e) => {
           e.preventDefault();
-          resolve(value);
+          if (!controlsBusy) resolve(value);
         }}
       >
         <label>
@@ -159,7 +171,7 @@ export default function ScanQR() {
             onChange={(e) => setValue(e.target.value)}
           />
         </label>
-        <button className="action-primary" disabled={busy}>
+        <button className="action-primary" disabled={controlsBusy}>
           <ScanLine size={19} />
           {busy ? "Looking up…" : "Find vial"}
         </button>

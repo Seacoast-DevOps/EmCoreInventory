@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using EmCoreInventory.Api.Authorization;
+using EmCoreInventory.Api.Auth;
 
 namespace EmCoreInventory.Api.Inventory;
 
@@ -20,7 +21,7 @@ internal abstract record InventoryRequest
         JsonSerializer.SerializeToNode(request, request.GetType(), Options)!.AsObject();
 }
 
-internal sealed record WitnessCredentialsRequest(string Username, string Password);
+internal sealed record WitnessCredentialsRequest(string? Username = null, string? Password = null, EntraProof? Entra = null);
 internal sealed record SealConfirmation(string Id, string? Seal);
 
 internal abstract record WitnessedRequest : InventoryRequest

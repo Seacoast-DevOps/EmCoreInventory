@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using EmCoreInventory.Api.Common;
 using EmCoreInventory.Api.Data;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace EmCoreInventory.Api.Auth;
 
@@ -19,12 +20,7 @@ public static partial class IdentityService
 
     private static LoginAttempt LockAttempt(InventoryDbContext db, string key, bool witness)
     {
-        // The upsert locks existing rows and protects first attempts from racing over a missing key.
-        db.Database.ExecuteSqlInterpolated($"""
-            INSERT INTO emcore_primary.login_attempts (key, failures, until_ms) VALUES ({key}, 0, 0)
-            ON CONFLICT (key) DO UPDATE SET key = EXCLUDED.key
-            """);
-        var attempt = db.LoginAttempts.Single(a => a.Key == key);
+        var attempt = GetOrCreateLockedAttempt(db, key);
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (attempt.UntilMs <= now)
         {
@@ -38,17 +34,42 @@ public static partial class IdentityService
         return attempt;
     }
 
+    private static LoginAttempt GetOrCreateLockedAttempt(InventoryDbContext db, string key)
+    {
+        while (true)
+        {
+            var attempt = db.LoginAttempts.WithRowLock(PostgresRowLock.Update).SingleOrDefault(a => a.Key == key);
+            if (attempt is not null)
+                return attempt;
+
+            var entry = db.LoginAttempts.Add(new LoginAttempt { Key = key });
+            try
+            {
+                db.SaveChanges();
+                return entry.Entity;
+            }
+            catch (DbUpdateException error) when (error.InnerException is PostgresException
+                { SqlState: PostgresErrorCodes.UniqueViolation, TableName: "login_attempts" })
+            {
+                // EF rolls back to its savepoint if another request inserts this key first.
+                entry.State = EntityState.Detached;
+            }
+        }
+    }
+
     private static void CleanExpiredAttempts(InventoryDbContext db)
     {
-        // Use an independent statement so cleanup releases all row locks before credential verification.
+        // Release the cleanup locks before starting credential verification.
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        db.Database.ExecuteSqlInterpolated($"""
-            DELETE FROM emcore_primary.login_attempts WHERE key IN (
-                SELECT key FROM emcore_primary.login_attempts
-                WHERE until_ms <= {now}
-                LIMIT 32 FOR UPDATE SKIP LOCKED
-            )
-            """);
+        using var tx = db.Database.BeginTransaction();
+        var expired = db.LoginAttempts.Where(a => a.UntilMs <= now)
+            .WithRowLock(PostgresRowLock.UpdateSkipLocked)
+            .Take(32)
+            .Select(a => a.Key)
+            .ToArray();
+        if (expired.Length > 0)
+            db.LoginAttempts.Where(a => expired.Contains(a.Key)).ExecuteDelete();
+        tx.Commit();
     }
 
     private static IResult Login(HttpContext http, DatabaseStore store, LoginRequest request)
@@ -146,11 +167,16 @@ public static partial class IdentityService
         tx.Commit();
 
         var witness = Effective(user, service, membership);
+        RequireIndependentWitness(witness, actor);
+        return witness;
+    }
+
+    private static void RequireIndependentWitness(UserContext witness, UserContext actor)
+    {
         if (witness.Id == actor.Id)
             throw new ApiException(422, "The witness must be a different user from the signed-in operator.");
         if (!witness.Tags.Contains("Can Witness") || witness.Tags.Contains("Read Only"))
             throw new ApiException(422, "This user must have Can Witness and must not be Read Only.");
-        return witness;
     }
 
     private static string RemoteAddress(HttpContext http) => http.Connection.RemoteIpAddress?.ToString() ?? "";

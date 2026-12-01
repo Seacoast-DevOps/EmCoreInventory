@@ -6,10 +6,17 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "cap": "cap",
     "lint": "oxlint src",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/barcode-scanner": "3.1.4",
+    "@capacitor/browser": "^8.0.0",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/ios": "8.6.2",
     "bootstrap": "*",
     "lucide-react": "*",
     "qr-scanner": "*",
@@ -18,10 +25,12 @@
     "react-dom": "*"
   },
   "devDependencies": {
+    "@capacitor/cli": "8.6.0",
     "@types/react": "*",
     "@types/react-dom": "*",
     "@vitejs/plugin-react": "*",
     "oxlint": "*",
+    "typescript": "6.0.3",
     "vite": "*"
   }
 }

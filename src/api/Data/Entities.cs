@@ -360,6 +360,8 @@ public sealed class Service
     public string Name { get; set; } = "";
     [JsonPropertyName("details")]
     public string Details { get; set; } = "{}";
+    [JsonIgnore]
+    public string? Onboarding { get; set; }
     [JsonPropertyName("active")]
     public int Active { get; set; } = 1;
     [JsonPropertyName("internal")]

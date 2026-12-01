@@ -1,5 +1,6 @@
 import { askWitness } from "./witness-prompt.js";
 import { useEffect, useState } from "react";
+import { requestJson } from "./api-transport";
 
 export function getProfileId() {
   try {
@@ -11,31 +12,25 @@ export function getProfileId() {
 export async function request(path, body) {
   let payload = body;
   for (;;) {
-    const response = await fetch("/api/" + path, {
-      headers: {
-        "Content-Type": "application/json",
-        "X-Requested-With": "EMCore",
-      },
-      ...(payload ? { method: "POST", body: JSON.stringify(payload) } : {}),
-    });
+    const { ok, status, data } = await requestJson(path, payload);
     if (payload?.witnessCredentials)
       payload = { ...payload, witnessCredentials: undefined };
-    const data = await response.json();
-    if (!response.ok && data.witnessRequired) {
+    if (!ok && data?.witnessRequired) {
       const credentials = await askWitness({
         message: data.error,
         summary: data.witnessSummary,
+        entraChallenge: data.witnessChallenge,
       });
       if (!credentials)
         throw new Error("Witness sign-off cancelled. No changes were saved.");
       payload = { ...body, witnessCredentials: credentials };
       continue;
     }
-    if (response.status === 401 && !path.startsWith("auth/"))
+    if (status === 401 && !path.startsWith("auth/"))
       window.dispatchEvent(new Event("emcore-session-expired"));
-    if (!response.ok)
+    if (!ok)
       throw Object.assign(
-        new Error(data.error || "Unable to load inventory"),
+        new Error(data?.error || "Unable to load inventory"),
         data,
       );
     if (path === "access" && data.user) {

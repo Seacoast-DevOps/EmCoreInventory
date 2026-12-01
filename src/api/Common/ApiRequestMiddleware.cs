@@ -45,7 +45,7 @@ internal sealed class ApiRequestMiddleware(RequestDelegate next, ILogger<ApiRequ
             if (status == 500) logger.LogError(error, "Request failed: {Method} {Path}", http.Request.Method, http.Request.Path);
             var response = new JsonObject { ["error"] = message };
             if (error is ApiException { Extra: not null } exception && JsonSerializer.SerializeToNode(exception.Extra) is JsonObject extra)
-                foreach (var key in new[] { "sealedBoxes", "witnessRequired", "witnessSummary" })
+                foreach (var key in new[] { "sealedBoxes", "witnessRequired", "witnessSummary", "witnessChallenge" })
                     if (extra[key] is { } value) response[key] = value.DeepClone();
             http.Response.StatusCode = status;
             await http.Response.WriteAsJsonAsync(response, http.RequestAborted);

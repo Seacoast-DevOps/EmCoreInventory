@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { setWitnessPrompt } from "./witness-prompt.js";
 import { ClearInput } from "./FormControls.jsx";
 import Modal from "./Modal.jsx";
+import MicrosoftSignIn from "./MicrosoftSignIn";
 export default function WitnessPrompt() {
   const [prompt, setPrompt] = useState(null),
     [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
+    [microsoftPending, setMicrosoftPending] = useState(false),
     pending = useRef(null);
   function finish(value) {
     const resolve = pending.current;
     pending.current = null;
     setPassword("");
     setUsername("");
+    setMicrosoftPending(false);
     setPrompt(null);
     resolve?.(value);
   }
@@ -95,11 +98,18 @@ export default function WitnessPrompt() {
       <p role="alert" className="policy-note">
         {prompt.message}
       </p>
+      {prompt.entraChallenge && (
+        <MicrosoftSignIn
+          witnessChallenge={prompt.entraChallenge}
+          onPendingChange={setMicrosoftPending}
+          onComplete={(proof) => finish({ entra: proof })}
+        />
+      )}
       <form
         className="form-stack"
         onSubmit={(e) => {
           e.preventDefault();
-          finish({ username, password });
+          if (!microsoftPending) finish({ username, password });
         }}
       >
         <label>
@@ -139,7 +149,7 @@ export default function WitnessPrompt() {
           >
             Cancel
           </button>
-          <button className="action-primary">Witness & save</button>
+          <button className="action-primary" disabled={microsoftPending}>Witness & save</button>
         </div>
       </form>
     </Modal>

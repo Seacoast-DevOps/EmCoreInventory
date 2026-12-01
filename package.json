@@ -13,6 +13,7 @@
     "build": "npm run build:client && npm run build:server",
     "build:client": "npm run build --workspace @emcore/web",
     "build:server": "dotnet build src/api/EmCoreInventory.Api.csproj",
+    "mobile:sync": "npm run build:client && npm run cap --workspace @emcore/web -- sync",
     "lint": "npm run lint --workspace @emcore/web",
     "preview": "npm run preview --workspace @emcore/web"
   },

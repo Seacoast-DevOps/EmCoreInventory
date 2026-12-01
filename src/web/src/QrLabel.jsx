@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { request } from "./api.js";
+import { isNativeApp } from "./api-transport";
 export default function QrLabel({ identity }) {
   const [label, setLabel] = useState(null),
     [image, setImage] = useState(""),
@@ -53,7 +54,11 @@ export default function QrLabel({ identity }) {
           )}
           <a
             className="cancel-button"
-            href={"/api/qr/image?item=" + encodeURIComponent(label.item.code)}
+            href={
+              isNativeApp
+                ? image
+                : "/api/qr/image?item=" + encodeURIComponent(label.item.code)
+            }
             download={"EMCore-" + label.item.code + ".png"}
           >
             Download QR PNG

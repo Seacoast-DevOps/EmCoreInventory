@@ -1,6 +1,7 @@
 using EmCoreInventory.Api.Authorization;
 using EmCoreInventory.Api.Common;
 using EmCoreInventory.Api.Data;
+using EmCoreInventory.Api.Onboarding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -13,6 +14,7 @@ public static partial class IdentityService
     {
         app.MapGet("/api/auth/status", GetStatus);
         app.MapPost("/api/auth/setup", Setup);
+        app.MapOnboardingEndpoints();
         app.MapPost("/api/auth/login", Login);
         app.MapPost("/api/auth/logout", Logout);
         app.MapPost("/api/auth/password", ChangePassword);
@@ -26,13 +28,14 @@ public static partial class IdentityService
         return app;
     }
 
-    private static IResult GetStatus(HttpContext http, DatabaseStore store)
+    private static IResult GetStatus(HttpContext http, DatabaseStore store, EntraSignIn entra)
     {
         using var db = store.OpenIdentity();
         var user = OptionalSession(http, db);
         return Results.Json(new
         {
-            setupRequired = !db.Users.Any(),
+            setupRequired = InitialSetupAllowed(http, entra) && !db.Users.Any(),
+            entraEnabled = entra.Enabled,
             user = user is null ? null : new
             {
                 user.Id, user.Name, user.Username, user.ServiceId, user.ServiceName,
@@ -73,8 +76,14 @@ public static partial class IdentityService
         return user;
     }
 
-    private static IResult Setup(HttpContext http, DatabaseStore store, SetupRequest request)
+    private static bool InitialSetupAllowed(HttpContext http, EntraSignIn entra) =>
+        http.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool?>("Identity:AllowInitialSetup")
+        ?? !entra.Enabled;
+
+    private static IResult Setup(HttpContext http, DatabaseStore store, EntraSignIn entra, SetupRequest request)
     {
+        if (!InitialSetupAllowed(http, entra))
+            throw new ApiException(403, "Initial setup is disabled. Contact your EMCore administrator.");
         if (!PolicyCatalog.LicenseLevels.Contains(request.LicenseLevel))
             throw new ApiException(400, "Choose a clinical license");
         var fields = UserFields(request.Username, request.Name);
@@ -90,6 +99,7 @@ public static partial class IdentityService
             company = new Service { Id = DatabaseStore.PrimaryServiceId };
             db.Services.Add(company);
         }
+        company.Onboarding = PilotRecord.Start();
         company.Name = details.Text("name");
         company.Details = details.ToJsonString();
         var user = new User
@@ -103,13 +113,7 @@ public static partial class IdentityService
             PlatformRole = PlatformRole
         };
         db.Users.Add(user);
-        var membership = new ServiceMembership
-        {
-            UserId = user.Id,
-            ServiceId = company.Id,
-            Tags = Body.Encode(AccessService.DefaultTags(request.LicenseLevel, "Company Admin"))
-        };
-        db.ServiceMemberships.Add(membership);
+        var membership = AddCompanyAdminMembership(db, user.Id, company.Id, user.LicenseLevel);
         Audit(db, Effective(user, company, membership), "Initial administrator created", new { });
         return CommitSession(http, db, tx, user.Id, company.Id);
     }

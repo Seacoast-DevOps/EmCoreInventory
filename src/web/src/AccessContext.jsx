@@ -7,7 +7,7 @@ import { medicationPermitted } from "./shared/access-rules.js";
 
 import { AccessContext } from "./access-state.js";
 
-import Login from "./Login.jsx";
+import Login from "./Login";
 
 export function AccessProvider({ children }) {
   const [access, setAccess] = useState(null),
@@ -29,7 +29,7 @@ export function AccessProvider({ children }) {
     Promise.resolve().then(refresh);
     const expired = () => {
       setAccess(null);
-      setStatus({ user: null, setupRequired: false });
+      setStatus((current) => ({ ...current, user: null, setupRequired: false }));
     };
     window.addEventListener("emcore-session-expired", expired);
     return () => window.removeEventListener("emcore-session-expired", expired);
@@ -60,6 +60,7 @@ export function AccessProvider({ children }) {
     logout,
     selectService,
     isAdmin,
+    entraEnabled: Boolean(status?.entraEnabled),
     isSeacoast: platformAdmin,
     profileId: access
       ? access.user.id + ":" + access.user.serviceId
@@ -84,7 +85,11 @@ export function AccessProvider({ children }) {
           {error && <button onClick={refresh}>Retry</button>}
         </main>
       ) : !status.user ? (
-        <Login setupRequired={status.setupRequired} onSignedIn={refresh} />
+        <Login
+          setupRequired={status.setupRequired}
+          entraEnabled={Boolean(status.entraEnabled)}
+          onSignedIn={refresh}
+        />
       ) : (
         children
       )}

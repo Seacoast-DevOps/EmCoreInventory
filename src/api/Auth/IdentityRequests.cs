@@ -1,11 +1,15 @@
 namespace EmCoreInventory.Api.Auth;
 
-internal sealed class SetupRequest
+internal class SignupRequest
 {
     public required string Username { get; init; }
     public required string Name { get; init; }
     public required string Password { get; init; }
     public required string ServiceName { get; init; }
+}
+
+internal sealed class SetupRequest : SignupRequest
+{
     public string LicenseLevel { get; init; } = "Driver";
 }
 
@@ -40,6 +44,7 @@ internal sealed class UserSaveRequest
     public required string[] Tags { get; init; }
     public string? LicenseLevel { get; init; }
     public string? Password { get; init; }
+    public string? EntraObjectId { get; init; }
     public bool? PlatformAdmin { get; init; }
     public bool Active { get; init; } = true;
 }

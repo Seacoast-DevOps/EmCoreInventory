@@ -4,13 +4,14 @@ using System.Text.RegularExpressions;
 using EmCoreInventory.Api.Authorization;
 using EmCoreInventory.Api.Common;
 using EmCoreInventory.Api.Data;
+using EmCoreInventory.Api.Onboarding;
 using Microsoft.EntityFrameworkCore;
 
 namespace EmCoreInventory.Api.Auth;
 
 public static partial class IdentityService
 {
-    private static IResult GetUsers(HttpContext http, DatabaseStore store)
+    private static IResult GetUsers(HttpContext http, DatabaseStore store, EntraSignIn entra)
     {
         using var db = store.OpenIdentity();
         var user = AuditSession(http, db);
@@ -19,14 +20,17 @@ public static partial class IdentityService
         var rows = (from account in db.Users.AsNoTracking()
                     join membership in db.ServiceMemberships.AsNoTracking() on account.Id equals membership.UserId
                     where membership.ServiceId == user.ServiceId
+                    join external in db.EntraAccounts.AsNoTracking() on account.Id equals external.UserId into identities
+                    from external in identities.DefaultIfEmpty()
                     orderby account.Name
-                    select new { account, membership }).ToList();
+                    select new { account, membership, subject = external == null ? null : external.Subject }).ToList();
         return Results.Json(new
         {
             users = rows.Select(row => new
             {
                 row.account.Id, row.account.Username, row.account.Name, tags = Body.ReadStrings(row.membership.Tags),
-                active = row.membership.Active != 0, row.account.LicenseLevel, platformAdmin = row.account.PlatformRole == PlatformRole
+                active = row.membership.Active != 0, row.account.LicenseLevel, platformAdmin = row.account.PlatformRole == PlatformRole,
+                entraObjectId = entra.AccountObjectId(row.subject)
             })
         });
     }
@@ -75,14 +79,9 @@ public static partial class IdentityService
         {
             if (!AccessService.IsSeacoast(user))
                 throw new ApiException(403, "Only Seacoast Admin can create a company");
-            company = new Service { Id = Guid.NewGuid().ToString() };
+            company = new Service { Id = Guid.NewGuid().ToString(), Onboarding = PilotRecord.Start() };
             db.Services.Add(company);
-            db.ServiceMemberships.Add(new ServiceMembership
-            {
-                UserId = user.Id,
-                ServiceId = company.Id,
-                Tags = Body.Encode(AccessService.DefaultTags(user.LicenseLevel, "Company Admin"))
-            });
+            AddCompanyAdminMembership(db, user.Id, company.Id, user.LicenseLevel);
         }
         else
         {
@@ -102,7 +101,7 @@ public static partial class IdentityService
         return Results.Ok(new { ok = true });
     }
 
-    private static IResult SaveUser(HttpContext http, DatabaseStore store, UserSaveRequest request)
+    private static IResult SaveUser(HttpContext http, DatabaseStore store, EntraSignIn entra, UserSaveRequest request)
     {
         using var db = store.OpenIdentity();
         using var tx = BeginIdentityWrite(db);
@@ -120,7 +119,12 @@ public static partial class IdentityService
         var row = membership is null ? null : db.Users.Find(id);
         if (!creating && (row is null || membership is null))
             throw new ApiException(404, "User not found in this service");
-        if (creating || password.Length > 0) ValidPassword(password);
+        var external = creating ? null : db.EntraAccounts.Find(id);
+        var subject = request.EntraObjectId is null ? external?.Subject : entra.AccountSubject(request.EntraObjectId);
+        var identityChanged = subject != external?.Subject;
+        if (password.Length > 0) ValidPassword(password);
+        if (subject is null && (row?.PasswordHash ?? "").Length == 0 && password.Length == 0)
+            throw new ApiException(400, "Set a password or invite this user with a Microsoft Entra object ID.");
 
         var platformActor = AccessService.IsSeacoast(actor);
         var platformTarget = row?.PlatformRole == PlatformRole;
@@ -135,16 +139,16 @@ public static partial class IdentityService
         if (row is not null)
         {
             var profileChanged = row.Username != fields.Username || row.Name != fields.Name || row.LicenseLevel != license;
-            if (!platformActor && (profileChanged || password.Length > 0) &&
+            if (!platformActor && (profileChanged || password.Length > 0 || identityChanged) &&
                 db.ServiceMemberships.Any(m => m.UserId == id && m.ServiceId != actor.ServiceId))
-                throw new ApiException(403, "Only Seacoast Admin can change the profile or password of a user shared by multiple companies");
+                throw new ApiException(403, "Only Seacoast Admin can change the profile or sign-in methods of a user shared by multiple companies");
 
-            if (profileChanged || password.Length > 0 || !request.Active ||
+            if (profileChanged || password.Length > 0 || identityChanged || !request.Active ||
                 (request.PlatformAdmin is { } platformAdmin && platformAdmin != platformTarget))
                 LockUserCompanies(db, id);
 
             ProtectLastCompanyAdmin(db, actor.ServiceId, id, request.Active, tags);
-            if (password.Length > 0 || !request.Active)
+            if (password.Length > 0 || identityChanged || !request.Active)
                 db.UserSessions.Where(s => s.UserId == id).ExecuteDelete();
         }
         else
@@ -153,6 +157,21 @@ public static partial class IdentityService
             db.Users.Add(row);
             membership = new ServiceMembership { UserId = id, ServiceId = actor.ServiceId };
             db.ServiceMemberships.Add(membership);
+        }
+
+        if (identityChanged)
+        {
+            if (subject is null)
+                db.EntraAccounts.Remove(external!);
+            else
+            {
+                if (db.EntraAccounts.Any(account => account.Subject == subject && account.UserId != id))
+                    throw new ApiException(409, "That Microsoft account is already linked to an EMCore user.");
+                if (external is null)
+                    db.EntraAccounts.Add(new EntraAccount { UserId = id, Subject = subject });
+                else
+                    external.Subject = subject;
+            }
         }
 
         row.Username = fields.Username;
@@ -165,7 +184,8 @@ public static partial class IdentityService
         Audit(db, actor, creating ? "User created" : "User updated", new
         {
             userId = id, username = fields.Username, tags, active = request.Active,
-            platformAdmin = row.PlatformRole == PlatformRole, passwordReset = password.Length > 0 && !creating
+            platformAdmin = row.PlatformRole == PlatformRole, passwordReset = password.Length > 0 && !creating,
+            microsoftSignInChanged = identityChanged
         });
         db.SaveChanges();
         tx.Commit();

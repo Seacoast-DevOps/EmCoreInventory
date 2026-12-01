@@ -1,13 +1,10 @@
 using EmCoreInventory.Api.Common;
 using EmCoreInventory.Api.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace EmCoreInventory.Api.Authorization;
 
 internal static class LogQueries
 {
-    private sealed record IdentityEntry(int Id, string Action, string Details, string CreatedAt, string Actor);
-
     internal static object Page(InventoryDbContext db, IQueryCollection query, string serviceId)
     {
         var type = query["type"].ToString();
@@ -20,10 +17,7 @@ internal static class LogQueries
 
         // Identity events share one schema across companies. Filter them by the
         // authenticated service before combining them with the tenant's own logs.
-        var identity = db.Database.SqlQuery<IdentityEntry>($"""
-            SELECT id AS "Id", action AS "Action", details AS "Details", created_at AS "CreatedAt", actor AS "Actor"
-            FROM emcore_primary.identity_audit WHERE service_id = {serviceId}
-            """);
+        var identity = db.IdentityAudits.Where(e => e.ServiceId == serviceId);
         var inventory = from entry in db.InventoryEvents
                         join item in db.InventoryItems on entry.ItemId equals item.Id
                         select new

@@ -58,7 +58,7 @@ public static class AccessService
     }
     public static object Snapshot(InventoryDbContext? db, AccessContext context) => new
     {
-        user = new { context.User.Id, context.User.Username, context.User.Name, context.User.ServiceId, context.User.ServiceName, context.User.LicenseLevel, context.User.PlatformRole, context.User.PlatformOnly },
+        user = new { context.User.Id, context.User.Username, context.User.Name, context.User.ServiceId, context.User.ServiceName, context.User.LicenseLevel, context.User.PlatformRole, context.User.PlatformOnly, context.User.CompanyActive },
         profile = new { context.Profile.Id, context.Profile.Name, context.Profile.Tags, context.Profile.LicenseLevel, context.Profile.PlatformRole },
         context.Actor, context.Rules, context.Permissions,
         matrix = PolicyCatalog.Matrix, matrixRoles = PolicyCatalog.MatrixRoles,
