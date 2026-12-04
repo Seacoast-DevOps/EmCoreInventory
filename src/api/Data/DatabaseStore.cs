@@ -44,6 +44,10 @@ public sealed class DatabaseStore
                 {
                     if (!identityInitialized)
                     {
+                        using (var database = new DbContext(new DbContextOptionsBuilder()
+                            .UseNpgsql(connectionString).Options))
+                            database.Database.EnsureCreated();
+
                         using var transaction = db.Database.BeginTransaction();
                         if (PostgresSchema.Apply(db)) DatabaseInitializer.Seed(db);
                         else if (!db.Services.Any(service => service.Id == "platform" && service.Internal == 1))
